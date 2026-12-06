@@ -6,11 +6,13 @@ type TState={
     users: IUser[],
     error: string | null,
     query: string,
+    queryDeb: string,
     loading: boolean
 }
 
 type TAction= 
   | { type: 'SET_QUERY'; payload: string }
+  | {type: "SET_DEBOUNCED"; payload: string}
   | { type: 'FETCH_START' }
   | { type: 'FETCH_SUCCESS'; payload: IUser[] }
   | { type: 'FETCH_ERROR'; payload: string };
@@ -19,6 +21,7 @@ const initialState:TState={
     users: [],
     error: null,
     query: "",
+    queryDeb: "",
     loading: false
 }
 
@@ -27,6 +30,9 @@ function reducer(state: TState, action: TAction){
     switch(action.type){
         case "SET_QUERY":
             return{...state, query: action.payload}
+
+        case "SET_DEBOUNCED": 
+            return{...state, queryDeb: action.payload}
 
         case "FETCH_START":
             return{...state, loading:true, error: null}
@@ -45,12 +51,20 @@ const App = () => {
 
     const [state, dispatch]=useReducer(reducer, initialState)
 
-    useEffect(() => {
+    
+    
+    useEffect(()=>{
+
+        if(!state.query){
+            dispatch({type: "FETCH_SUCCESS", payload: []})
+            return
+        }
+
         const fetchFunc = async () => {
             dispatch({type: "FETCH_START"})
             try{
                 const response = await fetch(
-                    `https://jsonplaceholder.typicode.com/users`
+                    `https://jsonplaceholder.typicode.com/users?username=${state.query}`
                 );
                 if(!response.ok){
                     throw new Error("HTTP error")
@@ -64,21 +78,28 @@ const App = () => {
                     payload: err instanceof Error ? err.message : 'Unknown error'
                 })
             }
-        };
-        
-        fetchFunc();
-    }, []);
-    
+        }
+
+            const debounce=setTimeout(()=>{
+                dispatch({type: "SET_DEBOUNCED", payload: state.query})
+                fetchFunc()
+            },400)
+            return ()=> clearTimeout(debounce)
+
+        }, [state.query])
+
+
     const filteredUsers=useMemo(()=>{
-        return state.users.filter((i)=>i.name.toLowerCase().includes(state.query.toLowerCase()))
-    },[state.users, state.query])
+        if(!state.queryDeb) return []
+        return state.users.filter((i)=>i.username.toLowerCase()===state.queryDeb.toLowerCase())
+    },[state.users, state.queryDeb])
     
     
     const currentUser=filteredUsers[0] ?? null
 
     return (
         <div className="card">
-            <input type="search" value={state.query} onChange={(e) => dispatch({type: "SET_QUERY", payload: e.target.value})}/>
+            <input type="search" value={state.query} onChange={(e) =>dispatch({type: "SET_QUERY", payload: e.target.value})}/>
             {currentUser ? (
                 <div>
                     <h3>{currentUser.name}</h3>
@@ -86,8 +107,9 @@ const App = () => {
                     <h3>{currentUser.email}</h3>
                 </div>
             ) : (
-                <p>{state.loading ? "Loading..." : "No user found"}</p>
+                ((!state.loading && !state.error)&&<p>"No user found"</p>)
             )}
+            {state.loading && (<p>Loading...</p>)}
             {state.error && (<p>Error!</p>)}
         </div>
     );
